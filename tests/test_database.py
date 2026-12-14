@@ -49,3 +49,16 @@ def test_migration_reports_existing_table_name_collision(database_url: str) -> N
     with psycopg.connect(database_url) as connection:
         row = connection.execute("SELECT value FROM course_booking_weekly_courses").fetchone()
     assert row == ("keep me",)
+
+
+def test_migration_does_not_modify_an_unrelated_migration_table(database_url: str) -> None:
+    with psycopg.connect(database_url) as connection:
+        connection.execute("CREATE TABLE course_booking_migrations (version INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO course_booking_migrations VALUES (42)")
+
+    with pytest.raises(RuntimeError, match="migration table"):
+        PostgresPlans(database_url).migrate()
+
+    with psycopg.connect(database_url) as connection:
+        rows = connection.execute("SELECT version FROM course_booking_migrations").fetchall()
+    assert rows == [(42,)]

@@ -22,13 +22,39 @@ class PostgresPlans:
 
     def migrate(self) -> None:
         with psycopg.connect(self._database_url) as connection:
-            connection.execute(
+            table = connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS course_booking_migrations (
-                    version INTEGER PRIMARY KEY
+                SELECT to_regclass(format('%%I.%%I', current_schema(), %s::text))
+                """,
+                ("course_booking_migrations",),
+            ).fetchone()
+            if table is None:
+                raise RuntimeError("Could not inspect the migration table")
+            if table[0] is None:
+                connection.execute(
+                    """
+                    CREATE TABLE course_booking_migrations (
+                        version INTEGER PRIMARY KEY
+                    )
+                    """
                 )
-                """
-            )
+                connection.execute(
+                    """
+                    COMMENT ON TABLE course_booking_migrations
+                    IS 'etv-course-booking migrations'
+                    """
+                )
+            else:
+                marker = connection.execute(
+                    """
+                    SELECT obj_description(
+                        to_regclass(format('%%I.%%I', current_schema(), %s::text)), 'pg_class'
+                    )
+                    """,
+                    ("course_booking_migrations",),
+                ).fetchone()
+                if marker is None or marker[0] != "etv-course-booking migrations":
+                    raise RuntimeError("Existing migration table is not owned by this application")
             applied = connection.execute(
                 """
                 INSERT INTO course_booking_migrations (version) VALUES (1)
